@@ -135,8 +135,12 @@ function exactSplit(vals, counts, sizes, total, limit, step, deadline) {
     return { teams: best, timedOut: false };
 }
 
-export function balanceTeams(players, teamSize, weightOf, timeLimitMs = 200) {
-    if (!players.length) return { teams: [], gap: 0, optimal: true };
+export function balanceTeams(allPlayers, teamSize, weightOf, timeLimitMs = 200) {
+    const shuffled = shuffle([...allPlayers]);
+    const benchCount = allPlayers.length % teamSize;
+    const bench = shuffled.slice(0, benchCount).map(p => ({ ...p, weight: weightOf(p) }));
+    const players = shuffled.slice(benchCount);
+    if (!players.length) return { teams: [], bench, gap: 0, optimal: true };
     const sizes = teamSizes(players.length, teamSize);
 
     const groups = new Map();
@@ -162,5 +166,5 @@ export function balanceTeams(players, teamSize, weightOf, timeLimitMs = 200) {
 
     const teams = shuffle(chosen.map(team => team.map(w => groups.get(w).pop())));
     const gap = spreadOf(teams.map(t => t.reduce((s, p) => s + p.weight, 0)));
-    return { teams, gap, optimal: !timedOut };
+    return { teams, bench, gap, optimal: !timedOut };
 }
