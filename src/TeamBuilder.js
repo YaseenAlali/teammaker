@@ -1,11 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-
-function shuffle(array) {
-    for (let i = array.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [array[i], array[j]] = [array[j], array[i]];
-    }
-}
+import { balanceTeams, shuffle } from './balance';
 
 function calculateWeight(tier, rating, numTiers = 4, numRatings = 4, weightPerTier = 20, weightPerRating = 5) {
     const tierWeight = numTiers + 1 - tier;
@@ -21,6 +15,7 @@ function TeamBuilder({ players, teamSize = 4, toggleShowPlayerList, ShowPlayerLi
     const [timeoutValue, setTimeoutValue] = useState(500);
     const [selectedPlayers, setSelectedPlayers] = useState([]);
     const [IsPaused, SetIsPaused] = useState(false);
+    const [result, setResult] = useState(null);
     const cba = useRef(false);
     const intervalRef = useRef();
 
@@ -56,44 +51,42 @@ function TeamBuilder({ players, teamSize = 4, toggleShowPlayerList, ShowPlayerLi
 
     const startTeamBuilding = () => {
         setTeams([]);
+        setResult(null);
         setIsBuildingTeams(true);
         setSelectedPlayers([]);
     };
     const buildTeams = () => {
-        let playersCopy = players.map(player => ({
-            ...player,
-            weight: calculateWeight(player.tier, player.rating)
-        }));
-        shuffle(playersCopy);
+        const { teams: finalTeams, gap, optimal } = balanceTeams(
+            players, teamSize, p => calculateWeight(p.tier, p.rating)
+        );
+        setResult({ gap, optimal });
 
-        const numTeams = Math.ceil(playersCopy.length / teamSize);
-        const initialTeams = Array.from({ length: numTeams }, () => ({ team: [], weight: 0 }));
+        const reveal = shuffle(finalTeams
+            .flatMap((team, teamIndex) => team.map(player => ({ player, teamIndex }))))
+            .sort((a, b) => b.player.weight - a.player.weight);
+        const shownTeams = finalTeams.map(() => ({ team: [], weight: 0 }));
 
-        playersCopy.sort((a, b) => b.weight - a.weight);
+        let revealIndex = 0;
 
-        let playerIndex = 0;
-
-        const addPlayerToTeams = () => {
-            if (playerIndex >= playersCopy.length) {
+        const revealNextPlayer = () => {
+            if (revealIndex >= reveal.length) {
                 clearInterval(intervalRef.current);
                 setIsBuildingTeams(false);
                 return;
             }
 
             if (!cba.current) {
-                let bestTeam = initialTeams
-                    .filter(team => team.team.length < teamSize)
-                    .reduce((lowest, team) => (team.weight < lowest.weight ? team : lowest));
+                const { player, teamIndex } = reveal[revealIndex];
+                const team = shownTeams[teamIndex];
+                team.team.push(player);
+                team.weight += player.weight;
+                revealIndex++;
 
-                bestTeam.team.push(playersCopy[playerIndex]);
-                bestTeam.weight += playersCopy[playerIndex].weight;
-                playerIndex++;
-
-                setTeams([...initialTeams]);
+                setTeams(shownTeams.map(t => ({ ...t, team: [...t.team] })));
             }
         };
 
-        intervalRef.current = setInterval(addPlayerToTeams, timeoutValue);
+        intervalRef.current = setInterval(revealNextPlayer, timeoutValue);
     };
 
     useEffect(() => {
@@ -162,6 +155,18 @@ function TeamBuilder({ players, teamSize = 4, toggleShowPlayerList, ShowPlayerLi
                     {ShowPlayerList ? 'Hide player list' : 'Show player list'}
                 </button>
             </div>
+
+            {result && !isBuildingTeams && teams.length > 1 && (() => {
+                const gap = Math.max(...teams.map(t => t.weight)) - Math.min(...teams.map(t => t.weight));
+                const note = gap !== result.gap ? ''
+                    : result.optimal ? ' (most even split possible)'
+                    : ' (search hit its time limit; may not be the most even)';
+                return (
+                    <p style={{ marginTop: '10px' }}>
+                        Gap between strongest and weakest team: {gap}{note}
+                    </p>
+                );
+            })()}
 
             <div className="teams" style={{ display: 'flex', gap: '20px', marginTop: '20px', flexWrap: 'wrap' }}>
                 {teams.map((team, index) => {
