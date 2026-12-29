@@ -102,3 +102,36 @@ test('Sort by weight orders the player list strongest first and saves it', () =>
   expect(JSON.parse(localStorage.getItem('teammaker.players')).map(p => p.name)).toEqual(['Top', 'a', 'b', 'Low']);
   expect(screen.getAllByText(/^Weight: \d+$/).map(e => e.textContent)).toEqual(['Weight: 100', 'Weight: 50', 'Weight: 50', 'Weight: 25']);
 });
+
+test('Rename changes the name in the list, the teams and the saved data', () => {
+  jest.useFakeTimers();
+  localStorage.setItem('teammaker.players', JSON.stringify(
+    Array.from({ length: 4 }, (_, i) => ({ name: `P${i}`, tier: 1 + i, rating: 1 }))
+  ));
+  const { container } = render(<App />);
+  fireEvent.click(screen.getByText('Start Team Building'));
+  act(() => { jest.advanceTimersByTime(500 * 10); });
+  fireEvent.click(screen.getByText('Show player list'));
+
+  const card = screen.getByText('P0').closest('div');
+  fireEvent.click(within(card).getByText('Rename'));
+  const input = screen.getByLabelText('New name for P0');
+  fireEvent.change(input, { target: { value: 'p1' } });
+  fireEvent.submit(input.closest('form'));
+  expect(screen.getByText('"p1" is already in the list')).toBeInTheDocument();
+  fireEvent.change(input, { target: { value: '  ' } });
+  fireEvent.submit(input.closest('form'));
+  expect(screen.getByText("Name can't be empty")).toBeInTheDocument();
+  fireEvent.change(input, { target: { value: 'New Name' } });
+  fireEvent.submit(input.closest('form'));
+
+  expect(screen.getByRole('heading', { name: 'New Name' })).toBeInTheDocument();
+  expect(container.querySelector('.team').textContent).toContain('New Name');
+  expect(JSON.parse(localStorage.getItem('teammaker.players')).map(p => p.name)).toContain('New Name');
+  expect(JSON.stringify(JSON.parse(localStorage.getItem('teammaker.teams')))).toContain('New Name');
+
+  fireEvent.click(within(screen.getByRole('heading', { name: 'P1' }).closest('div')).getByText('Rename'));
+  fireEvent.keyDown(screen.getByLabelText('New name for P1'), { key: 'Escape' });
+  expect(screen.queryByLabelText('New name for P1')).not.toBeInTheDocument();
+  jest.useRealTimers();
+});

@@ -18,9 +18,16 @@ function loadBench() {
     return Array.isArray(stored) && stored.every(p => p && typeof p.name === 'string') ? stored : [];
 }
 
-function TeamBuilder({ players, teamSize = 4, toggleShowPlayerList, ShowPlayerList }) {
+function TeamBuilder({ players, lastRename, teamSize = 4, toggleShowPlayerList, ShowPlayerList }) {
     const [teams, setTeams] = useState(loadTeams);
     const [bench, setBench] = useState(loadBench);
+
+    useEffect(() => {
+        if (!lastRename) return;
+        const rename = p => (p.name === lastRename.from ? { ...p, name: lastRename.to } : p);
+        setTeams(current => current.map(t => ({ ...t, team: t.team.map(rename) })));
+        setBench(current => current.map(rename));
+    }, [lastRename]);
     const [isBuildingTeams, setIsBuildingTeams] = useState(false);
     const [timeoutValue, setTimeoutValue] = useState(500);
     const [selectedPlayers, setSelectedPlayers] = useState([]);
@@ -41,7 +48,7 @@ function TeamBuilder({ players, teamSize = 4, toggleShowPlayerList, ShowPlayerLi
     }, [teams, bench, isBuildingTeams]);
 
     useEffect(() => {
-        const updatedTeams = teams.map(team => {
+        setTeams(currentTeams => currentTeams.map(team => {
             const updatedTeamPlayers = team.team.map(playerInTeam => {
                 const updatedPlayer = players.find(p => p.name === playerInTeam.name);
                 return updatedPlayer
@@ -61,10 +68,8 @@ function TeamBuilder({ players, teamSize = 4, toggleShowPlayerList, ShowPlayerLi
                 team: updatedTeamPlayers,
                 weight: updatedTeamWeight,
             };
-        });
-
-        setTeams(updatedTeams);
-    }, [players, calculateWeight]);
+        }));
+    }, [players]);
 
     const startTeamBuilding = () => {
         setTeams([]);

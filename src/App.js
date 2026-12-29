@@ -32,11 +32,19 @@ function App() {
     setPlayers(updatedPlayers);
   };
 
+  const [lastRename, setLastRename] = useState(null);
+
+  const renamePlayer = (index, name) => {
+    const from = players[index].name;
+    updatePlayer(index, { ...players[index], name });
+    setLastRename({ from, to: name });
+  };
+
   const removePlayer = (index) => setPlayers(players.filter((_, i) => i !== index));
 
   return (
     <div>
-      <TeamBuilder players={players} ShowPlayerList={ShowPlayerList} toggleShowPlayerList={toggleShowPlayerList} />
+      <TeamBuilder players={players} lastRename={lastRename} ShowPlayerList={ShowPlayerList} toggleShowPlayerList={toggleShowPlayerList} />
 
       {ShowPlayerList &&
         <PlayerManager
@@ -44,6 +52,7 @@ function App() {
           onAddPlayers={addPlayers}
           onReplacePlayers={replacePlayers}
           onUpdatePlayer={updatePlayer}
+          onRenamePlayer={renamePlayer}
           onRemovePlayer={removePlayer}
         />
       }

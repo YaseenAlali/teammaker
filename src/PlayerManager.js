@@ -31,7 +31,85 @@ function LevelSelect({ value, onChange, label }) {
     );
 }
 
-function PlayerManager({ players, onAddPlayers, onReplacePlayers, onUpdatePlayer, onRemovePlayer }) {
+function PlayerCard({ player, names, onUpdate, onRename, onRemove }) {
+    const [editing, setEditing] = useState(false);
+    const [draft, setDraft] = useState(player.name);
+    const [error, setError] = useState('');
+
+    const startEditing = () => {
+        setDraft(player.name);
+        setError('');
+        setEditing(true);
+    };
+
+    const save = (e) => {
+        e.preventDefault();
+        const name = draft.trim();
+        if (!name) {
+            setError('Name can\'t be empty');
+            return;
+        }
+        if (name !== player.name && names.some(n => n !== player.name && n.toLowerCase() === name.toLowerCase())) {
+            setError(`"${name}" is already in the list`);
+            return;
+        }
+        setEditing(false);
+        if (name !== player.name) onRename(name);
+    };
+
+    return (
+        <div
+            style={{
+                backgroundColor: '#fff',
+                padding: '15px',
+                borderRadius: '8px',
+                boxShadow: '0 4px 8px rgba(0, 0, 0, 0.1)',
+                borderLeft: `5px solid ${getBorderColor(player.tier)}`,
+                flex: '1 1 200px',
+                maxWidth: '220px',
+            }}
+        >
+            {editing ? (
+                <form onSubmit={save} style={{ margin: '0 0 4px' }}>
+                    <input
+                        autoFocus
+                        aria-label={`New name for ${player.name}`}
+                        value={draft}
+                        onChange={(e) => { setDraft(e.target.value); setError(''); }}
+                        onKeyDown={(e) => { if (e.key === 'Escape') setEditing(false); }}
+                        style={{ ...inputStyle, width: '100%', boxSizing: 'border-box' }}
+                    />
+                    {error && <p style={{ margin: '4px 0 0', color: '#dc3545', fontSize: '0.85em' }}>{error}</p>}
+                    <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
+                        <button type="submit" style={{ ...buttonStyle('#28a745'), flex: 1 }}>Save</button>
+                        <button type="button" onClick={() => setEditing(false)} style={{ ...buttonStyle('#6c757d'), flex: 1 }}>Cancel</button>
+                    </div>
+                </form>
+            ) : (
+                <h3 style={{ margin: '0 0 4px', color: '#333', overflowWrap: 'anywhere' }}>{player.name}</h3>
+            )}
+            <p style={{ margin: '0 0 10px', color: '#666', fontSize: '0.85em' }}>Weight: {calculateWeight(player.tier, player.rating)}</p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <label style={{ color: '#666', fontSize: '0.9em' }}>
+                    Tier <LevelSelect label={`${player.name} tier`} value={player.tier} onChange={tier => onUpdate({ ...player, tier })} />
+                </label>
+                <label style={{ color: '#666', fontSize: '0.9em' }}>
+                    Rating <LevelSelect label={`${player.name} rating`} value={player.rating} onChange={rating => onUpdate({ ...player, rating })} />
+                </label>
+            </div>
+            <div style={{ display: 'flex', gap: '6px', marginTop: '10px' }}>
+                <button onClick={startEditing} disabled={editing} style={{ ...buttonStyle('#007bff'), flex: 1 }}>
+                    Rename
+                </button>
+                <button onClick={onRemove} style={{ ...buttonStyle('#dc3545'), flex: 1 }}>
+                    Remove
+                </button>
+            </div>
+        </div>
+    );
+}
+
+function PlayerManager({ players, onAddPlayers, onReplacePlayers, onUpdatePlayer, onRenamePlayer, onRemovePlayer }) {
     const [newPlayer, setNewPlayer] = useState({ name: '', tier: 1, rating: 1 });
     const [addError, setAddError] = useState('');
     const [importText, setImportText] = useState('');
@@ -139,35 +217,14 @@ function PlayerManager({ players, onAddPlayers, onReplacePlayers, onUpdatePlayer
             {players.length === 0 && <p style={{ color: '#666' }}>No players yet. Add them above or import a JSON list.</p>}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '20px' }}>
                 {players.map((player, index) => (
-                    <div
+                    <PlayerCard
                         key={player.name}
-                        style={{
-                            backgroundColor: '#fff',
-                            padding: '15px',
-                            borderRadius: '8px',
-                            boxShadow: '0 4px 8px rgba(0, 0, 0, 0.1)',
-                            borderLeft: `5px solid ${getBorderColor(player.tier)}`,
-                            flex: '1 1 200px',
-                            maxWidth: '220px',
-                        }}
-                    >
-                        <h3 style={{ margin: '0 0 4px', color: '#333', overflowWrap: 'anywhere' }}>{player.name}</h3>
-                        <p style={{ margin: '0 0 10px', color: '#666', fontSize: '0.85em' }}>Weight: {calculateWeight(player.tier, player.rating)}</p>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <label style={{ color: '#666', fontSize: '0.9em' }}>
-                                Tier <LevelSelect label={`${player.name} tier`} value={player.tier} onChange={tier => onUpdatePlayer(index, { ...player, tier })} />
-                            </label>
-                            <label style={{ color: '#666', fontSize: '0.9em' }}>
-                                Rating <LevelSelect label={`${player.name} rating`} value={player.rating} onChange={rating => onUpdatePlayer(index, { ...player, rating })} />
-                            </label>
-                        </div>
-                        <button
-                            onClick={() => onRemovePlayer(index)}
-                            style={{ ...buttonStyle('#dc3545'), marginTop: '10px', width: '100%' }}
-                        >
-                            Remove
-                        </button>
-                    </div>
+                        player={player}
+                        names={names}
+                        onUpdate={updated => onUpdatePlayer(index, updated)}
+                        onRename={name => onRenamePlayer(index, name)}
+                        onRemove={() => onRemovePlayer(index)}
+                    />
                 ))}
             </div>
         </div>
