@@ -174,8 +174,24 @@ function App() {
     setHash('');
   };
 
+  const useSharedPlayers = (players) => {
+    if (!window.confirm(`Replace your player list with these ${players.length} players?`)) return;
+    const before = {
+      players: normalizePlayers(load(KEYS.players, null)),
+      teams: normalizeTeams(load(KEYS.teams, null)),
+      bench: normalizeBench(load(KEYS.bench, null)),
+    };
+    const history = normalizeHistory(load(KEYS.history, null));
+    const pruned = pruneTeams(before.teams, before.bench, players);
+    save(KEYS.history, [...history, { label: 'use shared player list', ...before }].slice(-HISTORY_LIMIT));
+    save(KEYS.players, players);
+    save(KEYS.teams, pruned.teams);
+    save(KEYS.bench, pruned.bench);
+    leaveShared();
+  };
+
   const shared = decodeShare(hash);
-  if (shared && !shared.error) return <SharedView shared={shared} onExit={leaveShared} />;
+  if (shared && !shared.error) return <SharedView shared={shared} onExit={leaveShared} onUsePlayers={useSharedPlayers} />;
   return <Editor shareError={Boolean(shared && shared.error)} onDismissShareError={leaveShared} />;
 }
 

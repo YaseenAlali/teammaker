@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { balanceTeams, shuffle } from './balance';
-import { calculateWeight, playerLabel } from './players';
+import { calculateWeight, playerLabel, sortByWeight } from './players';
 import { TEAM_SIZES } from './state';
 import { shareLink } from './share';
 
@@ -143,7 +143,39 @@ export function teamsAsText(teams, bench) {
     return lines.join('\n');
 }
 
-export function SharedView({ shared, onExit }) {
+function SharedPlayers({ players }) {
+    return (
+        <ul className="shared-players">
+            {sortByWeight(players).map(p => (
+                <li key={p.name}>
+                    <PlayerName player={p} />
+                    <span className="level">T{p.tier} R{p.rating}</span>
+                    {!p.rated && <span className="unrated">not rated</span>}
+                    <span className="weight">{calculateWeight(p.tier, p.rating)}</span>
+                </li>
+            ))}
+        </ul>
+    );
+}
+
+export function SharedView({ shared, onExit, onUsePlayers }) {
+    if (!shared.teams.length) {
+        return (
+            <div className="app stream shared">
+                <div className="builder">
+                    <div className="notice">
+                        Shared player list (read-only) · {shared.players.length} players
+                        <button onClick={() => onUsePlayers(shared.players)} disabled={!shared.players.length}>
+                            Use these players in my editor
+                        </button>
+                        <button onClick={onExit}>Open my own editor</button>
+                        <button onClick={toggleFullscreen}>Fullscreen</button>
+                    </div>
+                    <SharedPlayers players={shared.players} />
+                </div>
+            </div>
+        );
+    }
     return (
         <div className="app stream shared">
             <div className="builder">
@@ -305,8 +337,11 @@ function TeamBuilder({
                     Copy teams as text
                 </button>
                 <button
-                    onClick={() => copy(shareLink({ teamSize: settings.teamSize, teams: shown, bench: benchShown }), 'Copied a share link')}
-                    disabled={building || !teams.length}
+                    onClick={() => copy(
+                        shareLink({ teamSize: settings.teamSize, teams: shown, bench: benchShown, players }),
+                        teams.length ? 'Copied a share link to the teams' : 'Copied a share link to the player list'
+                    )}
+                    disabled={building || (!teams.length && !players.length)}
                 >
                     Share link
                 </button>

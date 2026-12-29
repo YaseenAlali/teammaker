@@ -243,6 +243,7 @@ test('a share link opens a read-only view and does not touch saved data', async 
   const decoded = decodeShare(hash);
   expect(decoded.teams).toHaveLength(2);
   expect(decoded.bench).toHaveLength(1);
+  expect(decoded.players).toEqual([]);
   const everyone = [...decoded.teams.flatMap(t => t.members), ...decoded.bench];
   expect(everyone).toHaveLength(9);
   expect(everyone).toContainEqual({ name: 'Ünïcødé ✓', realName: 'Ω', weight: 25 });
@@ -365,4 +366,51 @@ test('Clear teams removes the teams and sitting-out list but keeps the players; 
   fireEvent.click(screen.getByText('Undo: clear teams'));
   expect(teamTexts(container)).toEqual(built);
   expect(container.querySelector('.bench')).not.toBeNull();
+});
+
+test('with no teams, Share link shares the player list; the streamer can take it into their editor and undo that', async () => {
+  const writeText = jest.fn(() => Promise.resolve());
+  Object.assign(navigator, { clipboard: { writeText } });
+  localStorage.setItem('teammaker.players', JSON.stringify([
+    { name: 'Low', tier: 4, rating: 4, rated: true },
+    { name: 'Alias', realName: 'Real ✓', tier: 1, rating: 2, rated: false },
+  ]));
+  render(<App />);
+  expect(screen.getByText('Share link')).not.toBeDisabled();
+  await act(async () => { fireEvent.click(screen.getByText('Share link')); });
+  expect(screen.getByText('Copied a share link to the player list')).toBeInTheDocument();
+  const link = writeText.mock.calls[0][0];
+  const hash = link.slice(link.indexOf('#'));
+  expect(decodeShare(hash).players).toEqual([
+    { name: 'Low', tier: 4, rating: 4, rated: true },
+    { name: 'Alias', realName: 'Real ✓', tier: 1, rating: 2, rated: false },
+  ]);
+
+  cleanupAll();
+  localStorage.clear();
+  localStorage.setItem('teammaker.players', JSON.stringify([{ name: 'Mine', tier: 2, rating: 2, rated: true }]));
+  window.history.replaceState(null, '', '/' + hash);
+  const setItem = jest.spyOn(Storage.prototype, 'setItem');
+  const { container } = render(<App />);
+  expect(screen.getByText(/Shared player list \(read-only\)/)).toBeInTheDocument();
+  expect([...container.querySelectorAll('.shared-players li')].map(li => li.textContent)).toEqual([
+    'Alias (Real ✓)T1 R2not rated95', 'LowT4 R425',
+  ]);
+  expect(setItem).not.toHaveBeenCalled();
+
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  fireEvent.click(screen.getByText('Use these players in my editor'));
+  expect(setItem).not.toHaveBeenCalled();
+  confirm.mockReturnValue(true);
+  fireEvent.click(screen.getByText('Use these players in my editor'));
+  expect(screen.getByText('Start Team Building')).toBeInTheDocument();
+  expect(window.location.hash).toBe('');
+  expect(JSON.parse(localStorage.getItem('teammaker.players')).map(p => p.name)).toEqual(['Low', 'Alias']);
+  fireEvent.click(screen.getByText('Undo: use shared player list'));
+  expect(JSON.parse(localStorage.getItem('teammaker.players')).map(p => p.name)).toEqual(['Mine']);
+});
+
+test('Share link is disabled only when there are no players and no teams', () => {
+  render(<App />);
+  expect(screen.getByText('Share link')).toBeDisabled();
 });

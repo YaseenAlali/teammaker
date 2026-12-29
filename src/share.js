@@ -1,3 +1,5 @@
+import { normalizePlayer } from './players';
+
 const toBase64Url = text => btoa(unescape(encodeURIComponent(text)))
     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -14,13 +16,20 @@ const unpackPlayer = entry => {
     return player;
 };
 
-export function encodeShare({ teamSize, teams, bench }) {
-    return toBase64Url(JSON.stringify({
-        v: 1,
-        size: teamSize,
-        teams: teams.map(t => ({ name: t.title, players: t.members.map(packPlayer) })),
-        bench: bench.map(packPlayer),
-    }));
+const packListPlayer = p => [p.name, p.realName || '', p.tier, p.rating, p.rated ? 1 : 0];
+
+const unpackListPlayer = entry => {
+    const player = Array.isArray(entry)
+        && normalizePlayer({ name: entry[0], realName: entry[1], tier: entry[2], rating: entry[3], rated: entry[4] === 1 });
+    if (!player) throw new Error('bad player');
+    return player;
+};
+
+export function encodeShare({ teamSize, teams, bench, players = [] }) {
+    const data = teams.length
+        ? { v: 1, size: teamSize, teams: teams.map(t => ({ name: t.title, players: t.members.map(packPlayer) })), bench: bench.map(packPlayer) }
+        : { v: 1, size: teamSize, teams: [], bench: [], players: players.map(packListPlayer) };
+    return toBase64Url(JSON.stringify(data));
 }
 
 export function shareLink(data) {
@@ -40,6 +49,7 @@ export function decodeShare(hash) {
                 return { title: t.name, members: t.players.map(unpackPlayer) };
             }),
             bench: Array.isArray(data.bench) ? data.bench.map(unpackPlayer) : [],
+            players: Array.isArray(data.players) ? data.players.map(unpackListPlayer) : [],
         };
     } catch {
         return { error: true };
