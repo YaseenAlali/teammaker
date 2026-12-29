@@ -346,3 +346,23 @@ test('stream view hides the editor and is remembered', () => {
   fireEvent.click(screen.getByText('Exit stream view'));
   expect(again.container.firstChild).not.toHaveClass('stream');
 });
+
+test('Clear teams removes the teams and sitting-out list but keeps the players; Undo brings them back', () => {
+  const { container } = buildWith(roster(10));
+  const built = teamTexts(container);
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  fireEvent.click(screen.getByText('Clear teams'));
+  expect(teamTexts(container)).toEqual(built);
+
+  confirm.mockReturnValue(true);
+  fireEvent.click(screen.getByText('Clear teams'));
+  expect(container.querySelectorAll('.team')).toHaveLength(0);
+  expect(container.querySelector('.bench')).toBeNull();
+  expect(screen.getByText('Clear teams')).toBeDisabled();
+  expect(JSON.parse(localStorage.getItem('teammaker.players'))).toHaveLength(10);
+  expect(JSON.parse(localStorage.getItem('teammaker.teams'))).toEqual([]);
+
+  fireEvent.click(screen.getByText('Undo: clear teams'));
+  expect(teamTexts(container)).toEqual(built);
+  expect(container.querySelector('.bench')).not.toBeNull();
+});

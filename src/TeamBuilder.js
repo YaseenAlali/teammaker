@@ -214,6 +214,14 @@ function TeamBuilder({
         }, settings.revealMs);
     };
 
+    const clearTeams = () => {
+        if (!window.confirm('Clear the current teams? The players stay in the list.')) return;
+        onCommit('clear teams', { teams: [], bench: [] });
+        setResult(null);
+        setSelected(null);
+        setOutput(null);
+    };
+
     const handlePlayerClick = (teamIndex, name) => {
         if (building) return;
         if (!selected) {
@@ -289,6 +297,9 @@ function TeamBuilder({
                 </button>
                 <button onClick={onUndo} disabled={building || !undoLabel} title="Ctrl+Z">
                     {undoLabel ? `Undo: ${undoLabel}` : 'Undo'}
+                </button>
+                <button onClick={clearTeams} disabled={building || (!teams.length && !bench.length)}>
+                    Clear teams
                 </button>
                 <button onClick={() => copy(teamsAsText(shown, benchShown), 'Copied the teams as text')} disabled={building || !teams.length}>
                     Copy teams as text
