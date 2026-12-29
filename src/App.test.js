@@ -91,3 +91,14 @@ test('Start needs at least 4 players', () => {
   render(<App />);
   expect(screen.getByText('Start Team Building')).toBeDisabled();
 });
+
+test('Sort by weight orders the player list strongest first and saves it', () => {
+  localStorage.setItem('teammaker.players', JSON.stringify([
+    { name: 'b', tier: 3, rating: 3 }, { name: 'Top', tier: 1, rating: 1 }, { name: 'a', tier: 3, rating: 3 }, { name: 'Low', tier: 4, rating: 4 },
+  ]));
+  render(<App />);
+  fireEvent.click(screen.getByText('Show player list'));
+  fireEvent.click(screen.getByText('Sort by weight'));
+  expect(JSON.parse(localStorage.getItem('teammaker.players')).map(p => p.name)).toEqual(['Top', 'a', 'b', 'Low']);
+  expect(screen.getAllByText(/^Weight: \d+$/).map(e => e.textContent)).toEqual(['Weight: 100', 'Weight: 50', 'Weight: 50', 'Weight: 25']);
+});

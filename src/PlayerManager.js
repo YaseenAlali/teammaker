@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { parsePlayers } from './players';
+import { parsePlayers, sortByWeight, calculateWeight } from './players';
 
 const LEVELS = [1, 2, 3, 4];
 
@@ -130,7 +130,12 @@ function PlayerManager({ players, onAddPlayers, onReplacePlayers, onUpdatePlayer
                 )}
             </details>
 
-            <h3 style={{ margin: '20px 0 10px' }}>Players ({players.length})</h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '20px 0 10px' }}>
+                <h3 style={{ margin: 0 }}>Players ({players.length})</h3>
+                <button onClick={() => onReplacePlayers(sortByWeight(players))} disabled={players.length < 2} style={buttonStyle('#007bff')}>
+                    Sort by weight
+                </button>
+            </div>
             {players.length === 0 && <p style={{ color: '#666' }}>No players yet. Add them above or import a JSON list.</p>}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '20px' }}>
                 {players.map((player, index) => (
@@ -146,7 +151,8 @@ function PlayerManager({ players, onAddPlayers, onReplacePlayers, onUpdatePlayer
                             maxWidth: '220px',
                         }}
                     >
-                        <h3 style={{ margin: '0 0 10px', color: '#333', overflowWrap: 'anywhere' }}>{player.name}</h3>
+                        <h3 style={{ margin: '0 0 4px', color: '#333', overflowWrap: 'anywhere' }}>{player.name}</h3>
+                        <p style={{ margin: '0 0 10px', color: '#666', fontSize: '0.85em' }}>Weight: {calculateWeight(player.tier, player.rating)}</p>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <label style={{ color: '#666', fontSize: '0.9em' }}>
                                 Tier <LevelSelect label={`${player.name} tier`} value={player.tier} onChange={tier => onUpdatePlayer(index, { ...player, tier })} />

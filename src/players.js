@@ -1,3 +1,16 @@
+export function calculateWeight(tier, rating, numTiers = 4, numRatings = 4, weightPerTier = 20, weightPerRating = 5) {
+    const tierWeight = numTiers + 1 - tier;
+    const ratingWeight = numRatings + 1 - rating;
+    return tierWeight * weightPerTier + ratingWeight * weightPerRating;
+}
+
+export function sortByWeight(players) {
+    return [...players].sort((a, b) =>
+        calculateWeight(b.tier, b.rating) - calculateWeight(a.tier, a.rating)
+        || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+    );
+}
+
 const level = value => {
     const n = Number(value);
     return Number.isInteger(n) && n >= 1 && n <= 4 ? n : null;

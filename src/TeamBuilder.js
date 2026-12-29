@@ -1,12 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { balanceTeams, shuffle } from './balance';
 import { load, save } from './storage';
-
-function calculateWeight(tier, rating, numTiers = 4, numRatings = 4, weightPerTier = 20, weightPerRating = 5) {
-    const tierWeight = numTiers + 1 - tier;
-    const ratingWeight = numRatings + 1 - rating;
-    return tierWeight * weightPerTier + ratingWeight * weightPerRating;
-}
+import { calculateWeight } from './players';
 
 const TEAMS_KEY = 'teammaker.teams';
 const BENCH_KEY = 'teammaker.bench';
