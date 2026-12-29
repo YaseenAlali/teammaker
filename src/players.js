@@ -16,14 +16,19 @@ const level = value => {
     return Number.isInteger(n) && n >= 1 && n <= 4 ? n : null;
 };
 
-export function normalizePlayer(raw) {
+export function normalizePlayer(raw, ratedByDefault = false) {
     if (!raw || typeof raw !== 'object') return null;
     const name = typeof raw.name === 'string' ? raw.name.trim() : '';
     const tier = level(raw.tier);
     const rating = level(raw.rating);
     if (!name || tier === null || rating === null) return null;
-    return { name, tier, rating };
+    const player = { name, tier, rating, rated: typeof raw.rated === 'boolean' ? raw.rated : ratedByDefault };
+    const realName = typeof raw.realName === 'string' ? raw.realName.trim() : '';
+    if (realName) player.realName = realName;
+    return player;
 }
+
+export const playerLabel = p => (p.realName ? `${p.name} (${p.realName})` : p.name);
 
 export function parsePlayers(text, existingNames = []) {
     let data;

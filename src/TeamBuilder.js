@@ -1,248 +1,336 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { balanceTeams, shuffle } from './balance';
-import { load, save } from './storage';
-import { calculateWeight } from './players';
+import { calculateWeight, playerLabel } from './players';
+import { TEAM_SIZES } from './state';
+import { shareLink } from './share';
 
-const TEAMS_KEY = 'teammaker.teams';
-const BENCH_KEY = 'teammaker.bench';
+export const teamColor = (index, dark = false) => `hsl(${Math.round(index * 137.508) % 360}, 70%, ${dark ? 62 : 38}%)`;
 
-const teamColor = index => `hsl(${Math.round(index * 137.508) % 360}, 70%, 38%)`;
+const sumOf = members => members.reduce((s, m) => s + m.weight, 0);
 
-function loadTeams() {
-    const stored = load(TEAMS_KEY, []);
-    return Array.isArray(stored) && stored.every(t => t && Array.isArray(t.team)) ? stored : [];
+function captainOf(members) {
+    return members.reduce((best, m) => (!best || m.weight > best.weight ? m : best), null);
 }
 
-function loadBench() {
-    const stored = load(BENCH_KEY, []);
-    return Array.isArray(stored) && stored.every(p => p && typeof p.name === 'string') ? stored : [];
-}
-
-function TeamBuilder({ players, lastRename, teamSize = 4, toggleShowPlayerList, ShowPlayerList }) {
-    const [teams, setTeams] = useState(loadTeams);
-    const [bench, setBench] = useState(loadBench);
-
-    useEffect(() => {
-        if (!lastRename) return;
-        const rename = p => (p.name === lastRename.from ? { ...p, name: lastRename.to } : p);
-        setTeams(current => current.map(t => ({ ...t, team: t.team.map(rename) })));
-        setBench(current => current.map(rename));
-    }, [lastRename]);
-    const [isBuildingTeams, setIsBuildingTeams] = useState(false);
-    const [timeoutValue, setTimeoutValue] = useState(500);
-    const [selectedPlayers, setSelectedPlayers] = useState([]);
-    const [IsPaused, SetIsPaused] = useState(false);
-    const [result, setResult] = useState(null);
-    const cba = useRef(false);
-    const intervalRef = useRef();
-
-    useEffect(() => {
-        cba.current = IsPaused;
-    }, [IsPaused]);
-
-    useEffect(() => {
-        if (!isBuildingTeams) {
-            save(TEAMS_KEY, teams);
-            save(BENCH_KEY, bench);
-        }
-    }, [teams, bench, isBuildingTeams]);
-
-    useEffect(() => {
-        setTeams(currentTeams => currentTeams.map(team => {
-            const updatedTeamPlayers = team.team.map(playerInTeam => {
-                const updatedPlayer = players.find(p => p.name === playerInTeam.name);
-                return updatedPlayer
-                    ? {
-                        ...playerInTeam,
-                        tier: updatedPlayer.tier,
-                        rating: updatedPlayer.rating,
-                        weight: calculateWeight(updatedPlayer.tier, updatedPlayer.rating)
-                    }
-                    : playerInTeam;
-            });
-
-            const updatedTeamWeight = updatedTeamPlayers.reduce((sum, player) => sum + player.weight, 0);
-
-            return {
-                ...team,
-                team: updatedTeamPlayers,
-                weight: updatedTeamWeight,
-            };
-        }));
-    }, [players]);
-
-    const startTeamBuilding = () => {
-        setTeams([]);
-        setBench([]);
-        setResult(null);
-        setIsBuildingTeams(true);
-        setSelectedPlayers([]);
-    };
-    const buildTeams = () => {
-        const { teams: finalTeams, bench: sittingOut, gap, optimal } = balanceTeams(
-            players, teamSize, p => calculateWeight(p.tier, p.rating)
-        );
-        setResult({ gap, optimal });
-        setBench(sittingOut);
-
-        const reveal = shuffle(finalTeams
-            .flatMap((team, teamIndex) => team.map(player => ({ player, teamIndex }))))
-            .sort((a, b) => b.player.weight - a.player.weight);
-        const shownTeams = finalTeams.map(() => ({ team: [], weight: 0 }));
-
-        let revealIndex = 0;
-
-        const revealNextPlayer = () => {
-            if (revealIndex >= reveal.length) {
-                clearInterval(intervalRef.current);
-                setIsBuildingTeams(false);
-                return;
-            }
-
-            if (!cba.current) {
-                const { player, teamIndex } = reveal[revealIndex];
-                const team = shownTeams[teamIndex];
-                team.team.push(player);
-                team.weight += player.weight;
-                revealIndex++;
-
-                setTeams(shownTeams.map(t => ({ ...t, team: [...t.team] })));
-            }
-        };
-
-        intervalRef.current = setInterval(revealNextPlayer, timeoutValue);
-    };
-
-    useEffect(() => {
-        if (isBuildingTeams) {
-            buildTeams();
-        }
-    }, [isBuildingTeams]);
-
-    const handlePlayerClick = (teamIndex, playerIndex) => {
-        if (selectedPlayers.length === 1 && selectedPlayers[0].teamIndex === teamIndex && selectedPlayers[0].playerIndex === playerIndex) {
-            setSelectedPlayers([]);
-            return;
-        }
-
-        const newSelection = { teamIndex, playerIndex };
-        setSelectedPlayers([...selectedPlayers, newSelection]);
-
-        if (selectedPlayers.length === 1) {
-            swapPlayers(selectedPlayers[0], newSelection);
-            setSelectedPlayers([]);
-        }
-    };
-
-    const togglePause = () => {
-        SetIsPaused(!IsPaused)
+function toggleFullscreen() {
+    if (document.fullscreenElement) {
+        document.exitFullscreen?.();
+    } else {
+        document.documentElement.requestFullscreen?.();
     }
+}
 
-    const swapPlayers = (firstSelection, secondSelection) => {
-        const newTeams = [...teams];
+function PlayerName({ player }) {
+    return (
+        <span className="player-name">
+            {player.name}
+            {player.realName && <span className="real-name"> ({player.realName})</span>}
+        </span>
+    );
+}
 
-        const teamA = newTeams[firstSelection.teamIndex];
-        const teamB = newTeams[secondSelection.teamIndex];
+function TeamCard({ index, team, title, dark, barPct, selectedName, onPlayerClick, onTitleSave }) {
+    const [editing, setEditing] = useState(false);
+    const [draft, setDraft] = useState('');
+    const captain = captainOf(team.members);
+    const total = sumOf(team.members);
+    const avg = team.members.length ? Math.round(total / team.members.length) : 0;
+    const color = teamColor(index, dark);
 
-        const playerA = teamA.team[firstSelection.playerIndex];
-        const playerB = teamB.team[secondSelection.playerIndex];
-
-        teamA.team[firstSelection.playerIndex] = playerB;
-        teamB.team[secondSelection.playerIndex] = playerA;
-
-        teamA.weight = teamA.team.reduce((total, player) => total + player.weight, 0);
-        teamB.weight = teamB.team.reduce((total, player) => total + player.weight, 0);
-
-        setTeams(newTeams);
+    const save = () => {
+        setEditing(false);
+        onTitleSave(draft.trim());
     };
 
     return (
-        <div style={{ padding: '20px', fontFamily: 'Arial, sans-serif' }}>
-            <h1>Team Builder</h1>
-            <label>
-                Timeout Value (ms):
+        <div className="team" style={{ border: `3px solid ${color}` }}>
+            {editing ? (
                 <input
-                    type="number"
-                    value={timeoutValue}
-                    onChange={(e) => setTimeoutValue(Number(e.target.value))}
-                    style={{ margin: '0 10px', padding: '5px' }}
+                    autoFocus
+                    aria-label={`Name for ${title}`}
+                    className="team-title-input"
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onBlur={save}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter') save();
+                        if (e.key === 'Escape') setEditing(false);
+                    }}
                 />
-            </label>
-            <div style={{ marginTop: '10px' }}>
-                <button onClick={startTeamBuilding} disabled={isBuildingTeams || players.length < teamSize} style={{ padding: '10px 15px', marginRight: '10px' }}>
-                    {isBuildingTeams ? 'Building Teams...' : 'Start Team Building'}
+            ) : (
+                <h3
+                    style={{ color }}
+                    title={onTitleSave ? 'Click to rename the team' : undefined}
+                    onClick={onTitleSave ? () => { setDraft(title); setEditing(true); } : undefined}
+                >
+                    {title}
+                </h3>
+            )}
+            <ul>
+                {team.members.map(m => (
+                    <li
+                        key={m.name}
+                        className={m.name === selectedName ? 'selected' : undefined}
+                        onClick={onPlayerClick ? () => onPlayerClick(m.name) : undefined}
+                        style={m === captain ? { color, fontWeight: 'bold' } : undefined}
+                    >
+                        <PlayerName player={m} />
+                        <span className="weight">{m.weight}</span>
+                    </li>
+                ))}
+            </ul>
+            <p className="team-footer">Total {total} · Avg {avg}</p>
+            <div className="strength" aria-label={`Strength ${Math.round(barPct)}%`}>
+                <div style={{ width: `${barPct}%`, background: color }} />
+            </div>
+        </div>
+    );
+}
+
+export function resolveTeams(teams, players, revealed) {
+    const byName = new Map(players.map(p => [p.name, p]));
+    return teams.map(t => {
+        const members = t.members
+            .filter(n => !revealed || revealed.has(n))
+            .map(n => {
+                const p = byName.get(n);
+                const m = { name: n, weight: p ? calculateWeight(p.tier, p.rating) : 0 };
+                if (p && p.realName) m.realName = p.realName;
+                return m;
+            });
+        const captain = captainOf(members);
+        return { ...t, members, title: t.name || (captain ? `Team ${captain.name}` : 'Team') };
+    });
+}
+
+function TeamsGrid({ teams, dark, selectedName, onPlayerClick, onTitleSave }) {
+    const totals = teams.map(t => sumOf(t.members));
+    const max = Math.max(...totals);
+    const min = Math.min(...totals);
+    const barPct = total => (max === min ? 100 : 30 + (70 * (total - min)) / (max - min));
+    return (
+        <div className="teams">
+            {teams.map((team, index) => (
+                <TeamCard
+                    key={index}
+                    index={index}
+                    team={team}
+                    title={team.title}
+                    dark={dark}
+                    barPct={barPct(totals[index])}
+                    selectedName={selectedName && selectedName.teamIndex === index ? selectedName.name : null}
+                    onPlayerClick={onPlayerClick && (name => onPlayerClick(index, name))}
+                    onTitleSave={onTitleSave && (name => onTitleSave(index, name))}
+                />
+            ))}
+        </div>
+    );
+}
+
+function Bench({ bench }) {
+    if (!bench.length) return null;
+    return (
+        <p className="bench">
+            <strong>Sitting out ({bench.length}):</strong> {bench.map(playerLabel).join(', ')}
+        </p>
+    );
+}
+
+export function teamsAsText(teams, bench) {
+    const line = m => `${playerLabel(m)} ${m.weight}`;
+    const lines = teams.map(t => `${t.title} (${sumOf(t.members)}): ${t.members.map(line).join(', ')}`);
+    if (bench.length) lines.push(`Sitting out: ${bench.map(line).join(', ')}`);
+    return lines.join('\n');
+}
+
+export function SharedView({ shared, onExit }) {
+    return (
+        <div className="app stream shared">
+            <div className="builder">
+                <div className="notice">
+                    Shared teams (read-only)
+                    <button onClick={onExit}>Open my own editor</button>
+                    <button onClick={toggleFullscreen}>Fullscreen</button>
+                </div>
+                <Bench bench={shared.bench} />
+                <TeamsGrid teams={shared.teams} dark />
+            </div>
+        </div>
+    );
+}
+
+function TeamBuilder({
+    players, teams, bench, settings, onSettings, building, setBuilding,
+    onCommit, undoLabel, onUndo, showPlayerList, onTogglePlayerList,
+}) {
+    const [reveal, setReveal] = useState(null);
+    const [paused, setPaused] = useState(false);
+    const [result, setResult] = useState(null);
+    const [selected, setSelected] = useState(null);
+    const [output, setOutput] = useState(null);
+    const pausedRef = useRef(false);
+    const intervalRef = useRef();
+    const dark = settings.streamView;
+
+    useEffect(() => {
+        pausedRef.current = paused;
+    }, [paused]);
+
+    useEffect(() => () => clearInterval(intervalRef.current), []);
+
+    useEffect(() => {
+        if (reveal && reveal.count >= reveal.order.length) {
+            clearInterval(intervalRef.current);
+            setReveal(null);
+            setBuilding(false);
+        }
+    }, [reveal, setBuilding]);
+
+    const revealed = useMemo(() => (reveal ? new Set(reveal.order.slice(0, reveal.count)) : null), [reveal]);
+    const shown = useMemo(() => resolveTeams(teams, players, revealed), [teams, players, revealed]);
+    const benchShown = useMemo(() => resolveTeams([{ members: bench }], players)[0].members, [bench, players]);
+
+    const start = () => {
+        if (teams.length && !window.confirm('Replace the current teams?')) return;
+        const { teams: finalTeams, bench: out, gap, optimal } = balanceTeams(
+            players, settings.teamSize, p => calculateWeight(p.tier, p.rating)
+        );
+        const teamOf = new Map();
+        finalTeams.forEach((t, i) => t.forEach(p => teamOf.set(p.name, i)));
+        const order = shuffle(finalTeams.flat()).sort((a, b) => b.weight - a.weight).map(p => p.name);
+        const nextTeams = finalTeams.map((_, i) => ({ name: null, members: order.filter(n => teamOf.get(n) === i) }));
+
+        onCommit('build teams', { teams: nextTeams, bench: out.map(p => p.name) });
+        setResult({ gap, optimal });
+        setSelected(null);
+        setOutput(null);
+        setPaused(false);
+        pausedRef.current = false;
+        setReveal({ order, count: 0 });
+        setBuilding(true);
+        clearInterval(intervalRef.current);
+        intervalRef.current = setInterval(() => {
+            if (!pausedRef.current) setReveal(r => (r ? { ...r, count: r.count + 1 } : r));
+        }, settings.revealMs);
+    };
+
+    const handlePlayerClick = (teamIndex, name) => {
+        if (building) return;
+        if (!selected) {
+            setSelected({ teamIndex, name });
+            return;
+        }
+        setSelected(null);
+        if (selected.teamIndex === teamIndex) return;
+        const nextTeams = teams.map((t, i) => {
+            if (i === selected.teamIndex) return { ...t, members: t.members.map(n => (n === selected.name ? name : n)) };
+            if (i === teamIndex) return { ...t, members: t.members.map(n => (n === name ? selected.name : n)) };
+            return t;
+        });
+        onCommit(`swap ${selected.name} and ${name}`, { teams: nextTeams });
+    };
+
+    const handleTitleSave = (index, name) => {
+        const team = teams[index];
+        const automatic = resolveTeams([{ ...team, name: null }], players)[0].title;
+        const nextName = !name || name === automatic ? null : name;
+        if (nextName === team.name) return;
+        onCommit('rename team', { teams: teams.map((t, i) => (i === index ? { ...t, name: nextName } : t)) });
+    };
+
+    const copy = async (text, done) => {
+        try {
+            await navigator.clipboard.writeText(text);
+            setOutput({ message: done });
+        } catch {
+            setOutput({ message: 'Clipboard not available. Copy it from here:', text });
+        }
+    };
+
+    const gap = shown.length > 1
+        ? Math.max(...shown.map(t => sumOf(t.members))) - Math.min(...shown.map(t => sumOf(t.members)))
+        : null;
+    const note = gap === null || !result || gap !== result.gap ? ''
+        : result.optimal ? ' (most even split possible)'
+        : ' (search hit its time limit; may not be the most even)';
+
+    return (
+        <div className="builder">
+            <h1>Team Builder</h1>
+            {!settings.streamView && (
+                <div className="controls">
+                    <label>
+                        Reveal speed (ms):
+                        <input
+                            type="number"
+                            min="0"
+                            value={settings.revealMs}
+                            onChange={(e) => onSettings({ revealMs: Math.max(0, Number(e.target.value) || 0) })}
+                        />
+                    </label>
+                    <label>
+                        Players per team:
+                        <select
+                            value={settings.teamSize}
+                            disabled={building}
+                            onChange={(e) => onSettings({ teamSize: Number(e.target.value) })}
+                        >
+                            {TEAM_SIZES.map(n => <option key={n} value={n}>{n}</option>)}
+                        </select>
+                    </label>
+                </div>
+            )}
+            <div className="controls">
+                <button onClick={start} disabled={building || players.length < settings.teamSize}>
+                    {building ? 'Building Teams...' : 'Start Team Building'}
                 </button>
-                <button onClick={togglePause} disabled={!isBuildingTeams} style={{ padding: '10px 15px', marginRight: '10px' }}>
-                    {IsPaused ? 'Resume' : 'Pause'}
+                <button onClick={() => setPaused(!paused)} disabled={!building}>
+                    {paused ? 'Resume' : 'Pause'}
                 </button>
-                <button onClick={toggleShowPlayerList} style={{ padding: '10px 15px', marginRight: '10px' }}>
-                    {ShowPlayerList ? 'Hide player list' : 'Show player list'}
+                <button onClick={onUndo} disabled={building || !undoLabel} title="Ctrl+Z">
+                    {undoLabel ? `Undo: ${undoLabel}` : 'Undo'}
                 </button>
+                <button onClick={() => copy(teamsAsText(shown, benchShown), 'Copied the teams as text')} disabled={building || !teams.length}>
+                    Copy teams as text
+                </button>
+                <button
+                    onClick={() => copy(shareLink({ teamSize: settings.teamSize, teams: shown, bench: benchShown }), 'Copied a share link')}
+                    disabled={building || !teams.length}
+                >
+                    Share link
+                </button>
+                {!settings.streamView && (
+                    <button onClick={onTogglePlayerList}>
+                        {showPlayerList ? 'Hide player list' : 'Show player list'}
+                    </button>
+                )}
+                <button onClick={() => onSettings({ streamView: !settings.streamView })}>
+                    {settings.streamView ? 'Exit stream view' : 'Stream view'}
+                </button>
+                <button onClick={toggleFullscreen}>Fullscreen</button>
             </div>
 
-            {!isBuildingTeams && teams.length > 1 && (() => {
-                const gap = Math.max(...teams.map(t => t.weight)) - Math.min(...teams.map(t => t.weight));
-                const note = !result || gap !== result.gap ? ''
-                    : result.optimal ? ' (most even split possible)'
-                    : ' (search hit its time limit; may not be the most even)';
-                return (
-                    <p style={{ marginTop: '10px' }}>
-                        Gap between strongest and weakest team: {gap}{note}
-                    </p>
-                );
-            })()}
-
-            {bench.length > 0 && (
-                <p className="bench" style={{ marginTop: '10px', padding: '8px 12px', border: '2px dashed #999', borderRadius: '8px', display: 'inline-block' }}>
-                    <strong>Sitting out ({bench.length}):</strong> {bench.map(p => p.name).join(', ')}
-                </p>
+            {output && (
+                <div className="notice">
+                    {output.message}
+                    {output.text && <textarea readOnly value={output.text} rows={4} onFocus={(e) => e.target.select()} />}
+                    <button onClick={() => setOutput(null)}>Close</button>
+                </div>
             )}
 
-            <div className="teams" style={{ display: 'flex', gap: '20px', marginTop: '20px', flexWrap: 'wrap' }}>
-                {teams.map((team, index) => {
-                    const maxWeight = Math.max(...team.team.map(player => player.weight));
+            {!building && gap !== null && (
+                <p>Gap between strongest and weakest team: {gap}{note}</p>
+            )}
 
-                    return (
-                        <div
-                            key={index}
-                            className="team"
-                            style={{
-                                border: `3px solid ${teamColor(index)}`,
-                                padding: '10px',
-                                borderRadius: '8px',
-                                width: '200px',
-                                backgroundColor: '#f9f9f9',
-                                boxShadow: '0px 4px 8px rgba(0, 0, 0, 0.1)'
-                            }}
-                        >
-                            <h3 style={{ color: teamColor(index) }}>Team {index + 1}</h3>
-                            <ul style={{ padding: '0', listStyle: 'none' }}>
-                                {team.team.map((player, i) => {
-                                    const isSelected = selectedPlayers.some(selection =>
-                                        selection.teamIndex === index && selection.playerIndex === i
-                                    );
-                                    return (
-                                        <li
-                                            key={i}
-                                            onClick={() => handlePlayerClick(index, i)}
-                                            style={{
-                                                fontWeight: player.weight === maxWeight ? 'bold' : 'normal',
-                                                color: player.weight === maxWeight ? teamColor(index) : '#333',
-                                                padding: '5px 0',
-                                                cursor: 'pointer',
-                                                backgroundColor: isSelected ? 'rgba(255, 215, 0, 0.3)' : 'transparent'
-                                            }}
-                                        >
-                                            {player.name} (Weight: {player.weight})
-                                        </li>
-                                    );
-                                })}
-                            </ul>
-                            <p style={{ fontWeight: 'bold', marginTop: '10px' }}>Total Weight: {team.weight}</p>
-                        </div>
-                    );
-                })}
-            </div>
+            <Bench bench={benchShown} />
+
+            <TeamsGrid
+                teams={shown}
+                dark={dark}
+                selectedName={selected}
+                onPlayerClick={building ? null : handlePlayerClick}
+                onTitleSave={building ? null : handleTitleSave}
+            />
         </div>
     );
 }
