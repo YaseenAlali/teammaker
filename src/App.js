@@ -45,7 +45,7 @@ function Editor({ shareError, onDismissShareError }) {
   const [settings, setSettings] = usePersisted(KEYS.settings, normalizeSettings);
   const [history, setHistory] = usePersisted(KEYS.history, normalizeHistory);
   const [building, setBuilding] = useState(false);
-  const [showPlayerList, setShowPlayerList] = useState(() => players.length === 0);
+  const [showPlayerList, setShowPlayerList] = useState(true);
 
   const commit = (label, next) => {
     const nextPlayers = next.players ?? players;

@@ -60,6 +60,9 @@ test('starts empty, adds and imports players, and keeps them after a reload', ()
 
   unmount();
   render(<App />);
+  expect(screen.getByText('Hide player list')).toBeInTheDocument();
+  expect(screen.getByText(/Players \(/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Hide player list'));
   expect(screen.queryByText(/Players \(/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByText('Show player list'));
   expect(screen.getByText('Players (36)')).toBeInTheDocument();
@@ -119,7 +122,6 @@ test('Sort by weight orders the player list strongest first and saves it', () =>
     { name: 'b', tier: 3, rating: 3 }, { name: 'Top', tier: 1, rating: 1 }, { name: 'a', tier: 3, rating: 3 }, { name: 'Low', tier: 4, rating: 4 },
   ]));
   render(<App />);
-  fireEvent.click(screen.getByText('Show player list'));
   fireEvent.click(screen.getByText('Sort by weight'));
   expect(JSON.parse(localStorage.getItem('teammaker.players')).map(p => p.name)).toEqual(['Top', 'a', 'b', 'Low']);
   expect(screen.getAllByText(/^Weight: \d+$/).map(e => e.textContent)).toEqual(['Weight: 100', 'Weight: 50', 'Weight: 50', 'Weight: 25']);
@@ -133,7 +135,6 @@ test('Rename changes the name in the list, the teams and the saved data', () => 
   const { container } = render(<App />);
   fireEvent.click(screen.getByText('Start Team Building'));
   act(() => { jest.advanceTimersByTime(500 * 10); });
-  fireEvent.click(screen.getByText('Show player list'));
 
   const card = screen.getByRole('heading', { name: 'P0' }).closest('div');
   fireEvent.click(within(card).getByText('Rename'));
@@ -321,7 +322,6 @@ test('a backup round-trips players, teams and settings, and loading it can be un
 
   const other = makeBackup({ players: roster(4, { name: undefined }).map((p, i) => ({ ...p, name: `Q${i}` })), teams: [], bench: [], settings: { teamSize: 2 } });
   jest.spyOn(window, 'confirm').mockReturnValue(true);
-  fireEvent.click(screen.getByText('Show player list'));
   const file = new File([other], 'backup.json', { type: 'application/json' });
   file.text = () => Promise.resolve(other);
   await act(async () => { fireEvent.change(screen.getByLabelText('Backup file'), { target: { files: [file] } }); });
@@ -335,7 +335,6 @@ test('a backup round-trips players, teams and settings, and loading it can be un
 test('stream view hides the editor and is remembered', () => {
   localStorage.setItem('teammaker.players', JSON.stringify(roster(4)));
   const { container, unmount } = render(<App />);
-  fireEvent.click(screen.getByText('Show player list'));
   expect(screen.getByText(/^Players \(/)).toBeInTheDocument();
   fireEvent.click(screen.getByText('Stream view'));
   expect(container.firstChild).toHaveClass('stream');
